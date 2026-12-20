@@ -23,20 +23,10 @@ func (s *Server) Start(addr string) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/healthz", healthzHandler)
 	mux.HandleFunc("/api/applications", getApplicationsHandler(s.api.store))
-	mux.HandleFunc("/api/applications/", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			getApplicationByIDHandler(s.api.store)(w, r)
-		case http.MethodPost:
-			createApplicationHandler(s.api.store)(w, r)
-		case http.MethodPut:
-			updateApplicationHandler(s.api.store)(w, r)
-		case http.MethodDelete:
-			deleteApplicationHandler(s.api.store)(w, r)
-		default:
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		}
-	})
+	mux.HandleFunc("/api/applications/{id}", getApplicationByIDHandler(s.api.store))
+	mux.HandleFunc("POST /api/applications", createApplicationHandler(s.api.store))
+	mux.HandleFunc("PUT /api/applications/{id}", updateApplicationHandler(s.api.store))
+	mux.HandleFunc("DELETE /api/applications/{id}", deleteApplicationHandler(s.api.store))
 
 	log.Printf("Starting server on %s", addr)
 	return http.ListenAndServe(addr, mux)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -16,9 +17,10 @@ func getApplicationsHandler(store *Store) http.HandlerFunc {
 
 func getApplicationByIDHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-
+		log.Printf("Handling request for %s", r.URL.Path)
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
+			log.Printf("Invalid id parameter: %v", err)
 			writeError(w, http.StatusBadRequest, "Invalid id parameter")
 			return
 		}
