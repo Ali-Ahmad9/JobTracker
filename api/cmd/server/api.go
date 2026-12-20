@@ -1,0 +1,111 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+func getApplicationsHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(store.GetAll())
+	}
+}
+
+func getApplicationByIDHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid id parameter")
+			return
+		}
+
+		application, ok := store.GetByID(id)
+
+		if !ok {
+			writeError(w, http.StatusNotFound, "Application not found")
+			return
+		}
+
+		json.NewEncoder(w).Encode(application)
+	}
+}
+
+func createApplicationHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+
+		var application Application
+		if err := json.NewDecoder(r.Body).Decode(&application); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request payload")
+			return
+		}
+		application.AppliedAt = time.Now()
+		application = store.Create(application)
+
+		writeJSON(w, http.StatusCreated, application)
+	}
+}
+
+func updateApplicationHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid id parameter")
+			return
+		}
+
+		var updatedApplication Application
+		if err := json.NewDecoder(r.Body).Decode(&updatedApplication); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request payload")
+			return
+		}
+
+		if _, ok := store.applicationMap[id]; !ok {
+			writeError(w, http.StatusNotFound, "Application not found")
+			return
+		}
+
+		updatedApplication, ok := store.Update(id, updatedApplication)
+		if !ok {
+			writeError(w, http.StatusNotFound, "Application not found")
+			return
+		}
+
+		writeJSON(w, http.StatusOK, updatedApplication)
+	}
+}
+
+func deleteApplicationHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "Invalid id parameter", http.StatusBadRequest)
+			return
+		}
+
+		if _, ok := store.GetByID(id); !ok {
+			http.Error(w, "Application not found", http.StatusNotFound)
+			return
+		}
+
+		store.Delete(id)
+
+		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	}
+}
+
+func healthzHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
