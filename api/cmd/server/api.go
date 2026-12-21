@@ -3,11 +3,43 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
-	"strings"
-	"time"
 )
+
+func decodeApplication(w http.ResponseWriter, r *http.Request) (Application, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB cap
+
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields() // catches typos like "compnay"
+
+	var app Application
+	if err := dec.Decode(&app); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request payload")
+		return Application{}, false
+	}
+	if err := app.validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return Application{}, false
+	}
+	return app, true
+}
+
+type API struct {
+	store ApplicationStore // the interface, not *Store
+}
+
+func (a *API) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/healthz", healthzHandler)
+	mux.HandleFunc("GET /api/applications", a.listApplications)
+	mux.HandleFunc("POST /api/applications", a.createApplication)
+	mux.HandleFunc("GET /api/applications/{id}", a.getApplication)
+	mux.HandleFunc("PUT /api/applications/{id}", a.updateApplication)
+	mux.HandleFunc("DELETE /api/applications/{id}", a.deleteApplication)
+	return mux
+}
 
 type ApplicationStore interface {
 	List(ctx context.Context) ([]Application, error)
@@ -17,115 +49,94 @@ type ApplicationStore interface {
 	Delete(ctx context.Context, id int) error
 }
 
-func getApplicationsHandler(store *Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(store.GetAll())
+func writeStoreError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrNotFound) {
+		writeError(w, http.StatusNotFound, "application not found")
+		return
 	}
+	log.Printf("store error: %v", err)
+	writeError(w, http.StatusInternalServerError, "internal error")
 }
 
-func getApplicationByIDHandler(store *Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("Handling request for %s", r.URL.Path)
-		id, err := parseIDParam(r)
-		if err != nil {
-			log.Printf("Invalid id parameter: %v", err)
-			writeError(w, http.StatusBadRequest, "Invalid id parameter")
-			return
-		}
-
-		application, ok := store.GetByID(id)
-
-		if !ok {
-			writeError(w, http.StatusNotFound, "Application not found")
-			return
-		}
-
-		json.NewEncoder(w).Encode(application)
+func (a *API) getApplication(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid id")
+		return
 	}
+	app, err := a.store.Get(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, app)
 }
 
-func createApplicationHandler(store *Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var application Application
-		if err := json.NewDecoder(r.Body).Decode(&application); err != nil {
-			log.Printf("Error receiving application: %s", err)
-			writeError(w, http.StatusBadRequest, "Invalid request payload")
-			return
-		}
-		if strings.TrimSpace(application.Role) == "" {
-			writeError(w, http.StatusBadRequest, "Role is required")
-			return
-		}
-		if strings.TrimSpace(application.Company) == "" {
-			writeError(w, http.StatusBadRequest, "Company is required")
-			return
-		}
-		application.AppliedAt = time.Now()
-		switch application.Status {
-		case "wishlist", "applied", "interviewing", "offered", "rejected":
-			// do nothing
-		default:
-			// Handle invalid status
-			writeError(w, http.StatusBadRequest, "Invalid status value")
-			return
-		}
-		application = store.Create(application)
-		log.Printf("Received application: %d", application.ID)
-		writeJSON(w, http.StatusCreated, application)
+func (a *API) listApplications(w http.ResponseWriter, r *http.Request) {
+	apps, err := a.store.List(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+		return
 	}
+	writeJSON(w, http.StatusOK, apps)
 }
 
-func updateApplicationHandler(store *Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := parseIDParam(r)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "Invalid id parameter")
-			return
-		}
-
-		var updatedApplication Application
-		if err := json.NewDecoder(r.Body).Decode(&updatedApplication); err != nil {
-			writeError(w, http.StatusBadRequest, "Invalid request payload")
-			return
-		}
-		switch updatedApplication.Status {
-		case "wishlist", "applied", "interviewing", "offered", "rejected":
-			// do nothing
-		default:
-			// Handle invalid status
-			writeError(w, http.StatusBadRequest, "Invalid status value")
-			return
-		}
-
-		updatedApplication, ok := store.Update(id, updatedApplication)
-		if !ok {
-			writeError(w, http.StatusNotFound, "Application not found")
-			return
-		}
-
-		writeJSON(w, http.StatusOK, updatedApplication)
+func (a *API) createApplication(w http.ResponseWriter, r *http.Request) {
+	var app Application
+	app, ok := decodeApplication(w, r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid request payload")
+		return
 	}
+	if err := app.validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	createdApp, err := a.store.Create(r.Context(), app)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, createdApp)
 }
 
-func deleteApplicationHandler(store *Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := parseIDParam(r)
-		if err != nil {
-			http.Error(w, "Invalid id parameter", http.StatusBadRequest)
-			return
-		}
-
-		if !store.Delete(id) {
-			http.Error(w, "Application not found", http.StatusNotFound)
-			return
-		}
-
-		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+func (a *API) updateApplication(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid id")
+		return
 	}
+	var app Application
+	app, ok := decodeApplication(w, r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid request payload")
+		return
+	}
+	if err := app.validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	updatedApp, err := a.store.Update(r.Context(), id, app)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updatedApp)
+}
+
+func (a *API) deleteApplication(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	if err := a.store.Delete(r.Context(), id); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func healthzHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
