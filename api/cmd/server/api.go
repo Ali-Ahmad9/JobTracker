@@ -1,11 +1,21 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 )
+
+type ApplicationStore interface {
+	List(ctx context.Context) ([]Application, error)
+	Get(ctx context.Context, id int) (Application, error)
+	Create(ctx context.Context, a Application) (Application, error)
+	Update(ctx context.Context, id int, a Application) (Application, error)
+	Delete(ctx context.Context, id int) error
+}
 
 func getApplicationsHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +51,14 @@ func createApplicationHandler(store *Store) http.HandlerFunc {
 		if err := json.NewDecoder(r.Body).Decode(&application); err != nil {
 			log.Printf("Error receiving application: %s", err)
 			writeError(w, http.StatusBadRequest, "Invalid request payload")
+			return
+		}
+		if strings.TrimSpace(application.Role) == "" {
+			writeError(w, http.StatusBadRequest, "Role is required")
+			return
+		}
+		if strings.TrimSpace(application.Company) == "" {
+			writeError(w, http.StatusBadRequest, "Company is required")
 			return
 		}
 		application.AppliedAt = time.Now()

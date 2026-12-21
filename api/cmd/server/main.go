@@ -19,7 +19,7 @@ func NewServer(store *Store) *Server {
 	}
 }
 
-func (s *Server) Start(addr string) error {
+func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/healthz", healthzHandler)
 	mux.HandleFunc("/api/applications", getApplicationsHandler(s.api.store))
@@ -27,9 +27,12 @@ func (s *Server) Start(addr string) error {
 	mux.HandleFunc("POST /api/applications", createApplicationHandler(s.api.store))
 	mux.HandleFunc("PUT /api/applications/{id}", updateApplicationHandler(s.api.store))
 	mux.HandleFunc("DELETE /api/applications/{id}", deleteApplicationHandler(s.api.store))
+	return mux
+}
 
+func (s *Server) Start(addr string) error {
 	log.Printf("Starting server on %s", addr)
-	return http.ListenAndServe(addr, mux)
+	return http.ListenAndServe(addr, s.handler())
 }
 
 func main() {
