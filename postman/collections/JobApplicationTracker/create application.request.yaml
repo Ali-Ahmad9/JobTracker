@@ -1,4 +1,13 @@
 $kind: http-request
-url: ""
-method: GET
+url: http://localhost:8080/api/applications
+method: POST
+body:
+  type: json
+  content: |-
+    {
+        "role": "Account Manager",
+        "company": "Apple",
+        "status": "applied",
+        "notes": "$120k salary but team seems a bit doubtful. we'll see!"
+    }
 order: 4000

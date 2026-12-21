@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
-	"strconv"
 	"time"
 )
 
@@ -18,7 +17,7 @@ func getApplicationsHandler(store *Store) http.HandlerFunc {
 func getApplicationByIDHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		log.Printf("Handling request for %s", r.URL.Path)
-		id, err := strconv.Atoi(r.PathValue("id"))
+		id, err := parseIDParam(r)
 		if err != nil {
 			log.Printf("Invalid id parameter: %v", err)
 			writeError(w, http.StatusBadRequest, "Invalid id parameter")
@@ -38,27 +37,30 @@ func getApplicationByIDHandler(store *Store) http.HandlerFunc {
 
 func createApplicationHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		store.mu.Lock()
-		defer store.mu.Unlock()
-
 		var application Application
 		if err := json.NewDecoder(r.Body).Decode(&application); err != nil {
+			log.Printf("Error receiving application: %s", err)
 			writeError(w, http.StatusBadRequest, "Invalid request payload")
 			return
 		}
 		application.AppliedAt = time.Now()
+		switch application.Status {
+		case "wishlist", "applied", "interviewing", "offered", "rejected":
+			// do nothing
+		default:
+			// Handle invalid status
+			writeError(w, http.StatusBadRequest, "Invalid status value")
+			return
+		}
 		application = store.Create(application)
-
+		log.Printf("Received application: %d", application.ID)
 		writeJSON(w, http.StatusCreated, application)
 	}
 }
 
 func updateApplicationHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		store.mu.Lock()
-		defer store.mu.Unlock()
-
-		id, err := strconv.Atoi(r.PathValue("id"))
+		id, err := parseIDParam(r)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid id parameter")
 			return
@@ -69,9 +71,12 @@ func updateApplicationHandler(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "Invalid request payload")
 			return
 		}
-
-		if _, ok := store.applicationMap[id]; !ok {
-			writeError(w, http.StatusNotFound, "Application not found")
+		switch updatedApplication.Status {
+		case "wishlist", "applied", "interviewing", "offered", "rejected":
+			// do nothing
+		default:
+			// Handle invalid status
+			writeError(w, http.StatusBadRequest, "Invalid status value")
 			return
 		}
 
@@ -87,21 +92,16 @@ func updateApplicationHandler(store *Store) http.HandlerFunc {
 
 func deleteApplicationHandler(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		store.mu.Lock()
-		defer store.mu.Unlock()
-
-		id, err := strconv.Atoi(r.PathValue("id"))
+		id, err := parseIDParam(r)
 		if err != nil {
 			http.Error(w, "Invalid id parameter", http.StatusBadRequest)
 			return
 		}
 
-		if _, ok := store.GetByID(id); !ok {
+		if !store.Delete(id) {
 			http.Error(w, "Application not found", http.StatusNotFound)
 			return
 		}
-
-		store.Delete(id)
 
 		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 	}

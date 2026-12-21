@@ -1,0 +1,9 @@
+$kind: http-request
+name: update application
+url: http://localhost:8080/api/applications/1
+method: DELETE
+body:
+  type: json
+  content: ""
+examples: .resources/update application-1.resources/examples
+order: 6000

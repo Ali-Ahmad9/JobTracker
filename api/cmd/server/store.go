@@ -58,6 +58,7 @@ func (s *Store) Update(id int, updatedApplication Application) (Application, boo
 		return Application{}, false
 	}
 
+	updatedApplication.AppliedAt = s.applicationMap[id].AppliedAt // Preserve the original AppliedAt timestamp
 	updatedApplication.ID = id
 	s.applicationMap[id] = updatedApplication
 	return updatedApplication, true

@@ -1,4 +1,4 @@
 $kind: http-request
-url: ""
+url: localhost:8080/api/applications
 method: GET
 order: 2000
