@@ -1,0 +1,14 @@
+$kind: http-request
+url: http://localhost:8080/api/applications/1
+method: PUT
+body:
+  type: json
+  content: |-
+    {
+        "role": "Account Manager",
+        "company": "Apple",
+        "status": "interviewing",
+        "notes": "$120k salary but team seems a bit doubtful. we'll see!"
+    }
+examples: .resources/update application.resources/examples
+order: 5000

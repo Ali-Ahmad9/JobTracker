@@ -1,0 +1,8 @@
+$kind: http-request
+url: http://localhost:8080/api/applications/1
+method: DELETE
+body:
+  type: json
+  content: ""
+examples: .resources/delete application.resources/examples
+order: 6000

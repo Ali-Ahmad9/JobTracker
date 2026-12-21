@@ -8,7 +8,7 @@ import (
 )
 
 func parseIDParam(r *http.Request) (int, error) {
-	idStr := r.URL.Query().Get("id")
+	idStr := r.PathValue("id")
 	return strconv.Atoi(idStr)
 }
 

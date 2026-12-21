@@ -1,76 +1,84 @@
 package main
 
 import (
+	"cmp"
+	"context"
+	"slices"
 	"sync"
 	"time"
 )
 
-type Application struct {
-	ID        int       `json:"id"`
-	Role      string    `json:"role"`
-	Company   string    `json:"company"`
-	Status    string    `json:"status"`
-	Notes     string    `json:"notes"`
-	AppliedAt time.Time `json:"applied_at"`
-}
-
 type Store struct {
-	mu             sync.Mutex
-	nextID         int
-	applicationMap map[int]Application
+	mu           sync.Mutex
+	nextID       int
+	applications map[int]Application
 }
 
-func (s *Store) Create(a Application) Application {
+var _ ApplicationStore = (*Store)(nil)
+
+func NewStore() *Store {
+	return &Store{
+		nextID:       1,
+		applications: make(map[int]Application),
+	}
+}
+
+func (s *Store) List(ctx context.Context) ([]Application, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	apps := make([]Application, 0, len(s.applications)) // non-nil: JSON is [] not null
+	for _, a := range s.applications {
+		apps = append(apps, a)
+	}
+	// Map iteration order is random, so sort for a stable response.
+	slices.SortFunc(apps, func(a, b Application) int { return cmp.Compare(a.ID, b.ID) })
+	return apps, nil
+}
+
+func (s *Store) Get(ctx context.Context, id int) (Application, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	a, ok := s.applications[id]
+	if !ok {
+		return Application{}, ErrNotFound
+	}
+	return a, nil
+}
+
+func (s *Store) Create(ctx context.Context, a Application) (Application, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	a.ID = s.nextID
 	s.nextID++
-	s.applicationMap[a.ID] = a
-
-	return a
+	a.AppliedAt = time.Now()
+	s.applications[a.ID] = a
+	return a, nil
 }
 
-func (s *Store) GetAll() []Application {
+func (s *Store) Update(ctx context.Context, id int, a Application) (Application, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	applications := make([]Application, 0, len(s.applicationMap))
-	for _, app := range s.applicationMap {
-		applications = append(applications, app)
+	existing, ok := s.applications[id]
+	if !ok {
+		return Application{}, ErrNotFound
 	}
-	return applications
+	a.ID = id
+	a.AppliedAt = existing.AppliedAt // server-owned: the client can't change it
+	s.applications[id] = a
+	return a, nil
 }
 
-func (s *Store) GetByID(id int) (Application, bool) {
+func (s *Store) Delete(ctx context.Context, id int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	app, ok := s.applicationMap[id]
-	return app, ok
-}
-
-func (s *Store) Update(id int, updatedApplication Application) (Application, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if _, ok := s.applicationMap[id]; !ok {
-		return Application{}, false
+	if _, ok := s.applications[id]; !ok {
+		return ErrNotFound
 	}
-
-	updatedApplication.ID = id
-	s.applicationMap[id] = updatedApplication
-	return updatedApplication, true
-}
-
-func (s *Store) Delete(id int) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if _, ok := s.applicationMap[id]; !ok {
-		return false
-	}
-
-	delete(s.applicationMap, id)
-	return true
+	delete(s.applications, id)
+	return nil
 }
